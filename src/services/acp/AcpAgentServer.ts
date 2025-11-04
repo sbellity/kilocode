@@ -27,7 +27,7 @@ interface SessionContext {
 	sessionId: string
 	startTime: Date
 	currentMode?: string
-	pendingPrompt?: AbortController
+	pendingPrompt?: AbortController | undefined
 	toolCalls: Map<string, ToolCallContext>
 }
 
@@ -49,6 +49,13 @@ export class KiloCodeAcpAgent implements Agent {
 	private client?: EditorAcpClient
 	private activeSessions = new Map<string, SessionContext>()
 	private connection?: AgentSideConnection
+
+	/**
+	 * Set the connection (used by the connection factory)
+	 */
+	setConnection(connection: AgentSideConnection) {
+		this.connection = connection
+	}
 
 	constructor() {
 		// ExtensionHost is required - no fallback allowed
@@ -108,40 +115,12 @@ export class KiloCodeAcpAgent implements Agent {
 		console.error("[ACP Agent] Initialize called")
 
 		return {
-			capabilities: {
-				sampling: {},
-				logging: {},
-			},
-			serverInfo: {
+			protocolVersion: 1,
+			agentInfo: {
 				name: "KiloCode",
 				version: "1.0.0",
 			},
-			protocolVersion: schema.PROTOCOL_VERSION,
-			instructions: `You are KiloCode, an expert software engineer and coding assistant.
-
-You have access to powerful tools to help with development tasks:
-
-## Available Tools:
-- **Terminal commands** - Execute shell commands
-- **File operations** - Read and write files
-- **Code analysis** - Understand and modify code
-- **Task orchestration** - Plan and execute complex tasks
-
-## Guidelines:
-- Be helpful, accurate, and provide practical solutions
-- Use tools when needed to gather information or make changes
-- Explain your reasoning and actions clearly
-- Focus on code quality and best practices
-
-Always respond with clear, actionable information.`,
 			authMethods: [], // No authentication required for KiloCode
-			availableModes: [
-				{
-					id: "default",
-					name: "Default",
-					description: "Standard KiloCode assistant mode",
-				},
-			],
 		}
 	}
 
@@ -173,14 +152,6 @@ Always respond with clear, actionable information.`,
 
 		return {
 			sessionId,
-			availableModes: [
-				{
-					id: "default",
-					name: "Default",
-					description: "Standard KiloCode assistant mode",
-				},
-			],
-			currentMode: "default",
 		}
 	}
 
@@ -197,21 +168,21 @@ Always respond with clear, actionable information.`,
 	 * Set session mode (ACP protocol method)
 	 */
 	async setSessionMode(params: schema.SetSessionModeRequest): Promise<schema.SetSessionModeResponse | void> {
-		console.error(`[ACP Agent] Setting session mode: ${params.mode}`)
+		console.error(`[ACP Agent] Setting session mode: ${params.modeId}`)
 
 		const session = this.activeSessions.get(params.sessionId)
 		if (!session) {
 			throw new Error("Session not found")
 		}
 
-		session.currentMode = params.mode
+		session.currentMode = params.modeId
 		// Notify client of mode change
 		if (this.client) {
 			await this.client.sessionUpdate({
 				sessionId: params.sessionId,
 				update: {
 					sessionUpdate: "current_mode_update",
-					currentModeId: params.mode,
+					currentModeId: params.modeId,
 				} as any, // This type doesn't exist in our schema yet
 			})
 		}
@@ -221,7 +192,7 @@ Always respond with clear, actionable information.`,
 	 * Set session model (ACP protocol method)
 	 */
 	async setSessionModel(params: schema.SetSessionModelRequest): Promise<schema.SetSessionModelResponse | void> {
-		console.error(`[ACP Agent] Setting session model: ${params.model}`)
+		console.error(`[ACP Agent] Setting session model: ${params.modelId}`)
 		// For now, we don't support model switching
 		// This would require updating the ExtensionHost configuration
 	}
@@ -251,7 +222,9 @@ Always respond with clear, actionable information.`,
 		await this.handlePromptWithExtensionService(sessionId, textContent, abortController)
 
 		// Return the prompt response (ACP expects this)
-		return {}
+		return {
+			stopReason: "end_turn",
+		}
 	}
 
 	/**
@@ -306,7 +279,7 @@ Always respond with clear, actionable information.`,
 			})
 
 			// Get the extension API
-			const api = this.extensionService!.getAPI()
+			const api = this.extensionService!.getExtensionAPI()
 			if (!api) {
 				throw new Error("Extension API not available")
 			}
@@ -405,13 +378,10 @@ Always respond with clear, actionable information.`,
 			sessionId,
 			update: {
 				sessionUpdate: "tool_call",
-				toolCall: {
-					id: toolCallContext.id,
-					title: toolCallContext.title,
-					description: toolCallContext.description,
-					status: toolCallContext.status,
-				},
-			},
+				toolCallId: toolCallContext.id,
+				title: toolCallContext.title,
+				status: "pending",
+			} as any,
 		})
 
 		// Request permission if needed
@@ -420,13 +390,12 @@ Always respond with clear, actionable information.`,
 				const permissionResult = await this.client.requestPermission({
 					sessionId,
 					toolCall: {
-						id: toolCallContext.id,
+						toolCallId: toolCallContext.id,
 						title: toolCallContext.title,
-						description: toolCallContext.description,
-					},
+					} as any,
 					options: [
-						{ optionId: "allow", name: "Allow", kind: "allow" },
-						{ optionId: "deny", name: "Deny", kind: "deny" },
+						{ optionId: "allow", name: "Allow", kind: "allow_once" },
+						{ optionId: "deny", name: "Deny", kind: "reject_once" },
 					],
 				})
 
@@ -440,14 +409,8 @@ Always respond with clear, actionable information.`,
 						update: {
 							sessionUpdate: "tool_call_update",
 							toolCallId: toolCallContext.id,
-							content: [
-								{
-									type: "text",
-									text: "Tool execution cancelled by user",
-								},
-							],
-							status: "error",
-						},
+							status: "failed",
+						} as any,
 					})
 				}
 			} catch (error) {
@@ -479,9 +442,9 @@ Always respond with clear, actionable information.`,
 			sessionId,
 			update: {
 				sessionUpdate: "tool_call_update",
-				toolCallId: toolCall.id,
-				status: "running",
-			},
+				toolCallId: toolCallContext.id,
+				status: "in_progress",
+			} as any,
 		})
 
 		try {
@@ -508,15 +471,9 @@ Always respond with clear, actionable information.`,
 				sessionId,
 				update: {
 					sessionUpdate: "tool_call_update",
-					toolCallId: toolCall.id,
-					content: [
-						{
-							type: "text",
-							text: result || "Tool executed successfully",
-						},
-					],
+					toolCallId: toolCallContext.id,
 					status: "completed",
-				},
+				} as any,
 			})
 		} catch (error) {
 			// Update status to error
@@ -525,15 +482,9 @@ Always respond with clear, actionable information.`,
 				sessionId,
 				update: {
 					sessionUpdate: "tool_call_update",
-					toolCallId: toolCall.id,
-					content: [
-						{
-							type: "text",
-							text: `Tool execution failed: ${error}`,
-						},
-					],
-					status: "error",
-				},
+					toolCallId: toolCallContext.id,
+					status: "failed",
+				} as any,
 			})
 		}
 	}
@@ -545,6 +496,7 @@ Always respond with clear, actionable information.`,
 		// Create a terminal if needed
 		const terminalResult = await this.client!.createTerminal({
 			sessionId,
+			command: toolCall.command || "bash",
 			cwd: toolCall.cwd || process.cwd(),
 		})
 
@@ -584,8 +536,8 @@ export async function runAsAcpAgent(): Promise<void> {
 	console.error("[ACP Agent] Starting KiloCode ACP agent using @agentclientprotocol/sdk...")
 
 	// Create stdin/stdout streams (convert to Web Streams)
-	const inputStream = Readable.toWeb(process.stdin)
-	const outputStream = Writable.toWeb(process.stdout)
+	const inputStream = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>
+	const outputStream = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>
 
 	// Create ND-JSON stream for communication
 	const stream = ndJsonStream(outputStream, inputStream)
@@ -609,7 +561,7 @@ export async function runAsAcpAgent(): Promise<void> {
 	// Create agent-side connection
 	const connection = new AgentSideConnection((_connection) => {
 		// Update agent with connection reference
-		agent.connection = _connection
+		agent.setConnection(_connection)
 		// Create and set the ACP client for calling back to the editor
 		const client = new EditorAcpClient(_connection)
 		agent.setClient(client)

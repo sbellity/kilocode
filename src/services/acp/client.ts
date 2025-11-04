@@ -23,7 +23,7 @@ export interface AcpClient {
 	waitForTerminalExit(params: schema.WaitForTerminalExitRequest): Promise<schema.WaitForTerminalExitResponse>
 
 	// Session updates (notifications)
-	sessionUpdate(params: schema.SessionUpdate): Promise<void>
+	sessionUpdate(params: schema.SessionNotification): Promise<void>
 }
 
 export class EditorAcpClient implements AcpClient {
@@ -42,22 +42,26 @@ export class EditorAcpClient implements AcpClient {
 	}
 
 	async createTerminal(params: schema.CreateTerminalRequest): Promise<schema.CreateTerminalResponse> {
-		return await this.connection.createTerminal(params)
+		const handle = await this.connection.createTerminal(params)
+		return { terminalId: handle.id }
 	}
 
 	async terminalOutput(params: schema.TerminalOutputRequest): Promise<schema.TerminalOutputResponse> {
-		return await this.connection.terminalOutput(params)
+		// This method doesn't exist on AgentSideConnection, need to handle differently
+		throw new Error("terminalOutput not implemented")
 	}
 
 	async releaseTerminal(params: schema.ReleaseTerminalRequest): Promise<schema.ReleaseTerminalResponse> {
-		return await this.connection.releaseTerminal(params)
+		// This method doesn't exist on AgentSideConnection, need to handle differently
+		throw new Error("releaseTerminal not implemented")
 	}
 
 	async waitForTerminalExit(params: schema.WaitForTerminalExitRequest): Promise<schema.WaitForTerminalExitResponse> {
-		return await this.connection.waitForTerminalExit(params)
+		// This method doesn't exist on AgentSideConnection, need to handle differently
+		throw new Error("waitForTerminalExit not implemented")
 	}
 
-	async sessionUpdate(params: schema.SessionUpdate): Promise<void> {
+	async sessionUpdate(params: schema.SessionNotification): Promise<void> {
 		return await this.connection.sessionUpdate(params)
 	}
 }

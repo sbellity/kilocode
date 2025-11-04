@@ -49,7 +49,7 @@ export type {
 	WaitForTerminalExitResponse,
 
 	// Session updates
-	SessionUpdate,
+	SessionNotification,
 
 	// Content types
 	ContentBlock,
