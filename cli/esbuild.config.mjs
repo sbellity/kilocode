@@ -7,11 +7,14 @@ import { rimrafSync } from "rimraf"
 function copyPostBuildFiles() {
 	try {
 		mkdirSync("dist/config", { recursive: true })
+		mkdirSync("dist/services/acp", { recursive: true })
 
 		copyFileSync("src/config/schema.json", "dist/config/schema.json")
 		copyFileSync("package.dist.json", "dist/package.json")
 		copyFileSync("npm-shrinkwrap.dist.json", "dist/npm-shrinkwrap.json")
 		copyFileSync("README.md", "dist/README.md")
+
+		// ACP server files are now bundled with the CLI (no separate copy needed)
 
 		try {
 			copyFileSync(".env", "dist/.env")

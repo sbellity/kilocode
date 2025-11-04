@@ -16,6 +16,7 @@ import { modelCommand } from "./model.js"
 import { profileCommand } from "./profile.js"
 import { teamsCommand } from "./teams.js"
 import { configCommand } from "./config.js"
+import { acpCommand } from "./acp.js"
 
 /**
  * Initialize all commands
@@ -28,6 +29,7 @@ export function initializeCommands(): void {
 	commandRegistry.register(exitCommand)
 	commandRegistry.register(modeCommand)
 	commandRegistry.register(modelCommand)
+	commandRegistry.register(acpCommand)
 	commandRegistry.register(profileCommand)
 	commandRegistry.register(teamsCommand)
 	commandRegistry.register(configCommand)

@@ -27,6 +27,7 @@ export interface CLIOptions {
 	timeout?: number
 	parallel?: boolean
 	worktreeBranch?: string | undefined
+	acp?: boolean
 }
 
 /**
@@ -151,10 +152,16 @@ export class CLI {
 	/**
 	 * Start the application
 	 * - Initializes if not already done
-	 * - Renders the UI
+	 * - Renders the UI or runs as ACP agent
 	 * - Waits for exit
 	 */
 	async start(): Promise<void> {
+		// If running as ACP agent server, don't initialize the full CLI
+		if (this.options.acp) {
+			await this.runAsAcpAgent()
+			return
+		}
+
 		// Initialize if not already done
 		if (!this.isInitialized) {
 			await this.initialize()
@@ -380,5 +387,21 @@ export class CLI {
 	 */
 	isReady(): boolean {
 		return this.isInitialized
+	}
+
+	/**
+	 * Run as an ACP agent server
+	 */
+	private async runAsAcpAgent(): Promise<void> {
+		try {
+			logs.info("Starting KiloCode as ACP agent server...", "CLI")
+
+			// Import and run the ACP agent server
+			const { runAsAcpAgent } = await import("../../src/services/acp/AcpAgentServer.js")
+			await runAsAcpAgent()
+		} catch (error) {
+			logs.error("Failed to run as ACP agent", "CLI", { error })
+			throw error
+		}
 	}
 }
