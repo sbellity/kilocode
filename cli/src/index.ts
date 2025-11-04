@@ -35,6 +35,7 @@ program
 		"Run in parallel mode - the agent will create a separate git branch, unless you provide the --existing-branch option",
 	)
 	.option("-eb, --existing-branch <branch>", "(Parallel mode only) Instructs the agent to work on an existing branch")
+	.option("--acp", "Run as ACP (Agent Client Protocol) agent server", false)
 	.argument("[prompt]", "The prompt or command to execute")
 	.action(async (prompt, options) => {
 		// Validate mode if provided
@@ -139,6 +140,7 @@ program
 			timeout: options.timeout,
 			parallel: options.parallel,
 			worktreeBranch,
+			acp: options.acp,
 		})
 		await cli.start()
 		await cli.dispose()
